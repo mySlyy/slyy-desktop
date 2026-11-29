@@ -421,3 +421,4 @@ git history.
 | windows-native-snap-without-frame-insets | [Restore Windows snapping without Electron frame insets](windows-native-snap-without-frame-insets.md) | Accepted (issue #2330; amends ADR 0317) |
 | plan-approval-session-permission | [Plan approval defaults to the owning Session's permission](plan-approval-session-permission.md) | Accepted; amends ADR 0053 and ADR 0158 |
 | slyy-downstream-branding | [Slyy downstream branding](slyy-downstream-branding.md) | Accepted |
+| slyy-gateway-mode | [Slyy gateway mode and phone pairing](slyy-gateway-mode.md) | Accepted (2026-11-26) |
