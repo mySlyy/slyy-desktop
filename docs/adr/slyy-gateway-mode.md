@@ -1,6 +1,7 @@
-# Slyy gateway mode and phone pairing
+# ADR slyy-gateway-mode: Slyy gateway mode and phone pairing
 
-Status: Accepted (2026-11-26)
+- Status: Accepted
+- Date: 2026-11-26
 
 ## Context
 
