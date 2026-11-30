@@ -8,7 +8,7 @@ name: macOS components
 
 on:
   push:
-    branches: [main, slyy-desktop-main]
+    branches: [main]
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
