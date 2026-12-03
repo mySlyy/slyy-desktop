@@ -201,9 +201,10 @@ HTTP endpoint.
 
 ## 5. Canonical resources
 
-The following shapes define the semantic model. They are authored as typebox
-schemas in `packages/shared` (frozen decision 28); the JSON Schema fixtures and
-any future Protobuf file are generated from that source (§14). Every binding
+The following shapes define the semantic model. They are authored as JSON
+Schema in the Slyy hub (`mySlyy/.github` `contracts/racp/v1`), vendored as
+`contracts/racp.v1.schema.json`, and generated into typebox in
+`packages/shared` (ADR racp-contract-from-hub, §14). Every binding
 MUST preserve field meaning and state transitions.
 
 ### 5.1 Session
@@ -1275,9 +1276,10 @@ thing across all bindings.
 3. A server advertises optional capabilities before a client uses them.
 4. A server never changes a terminal turn, approval, or input request back to
    an active state.
-5. The typebox schemas in `packages/shared` are the single source of the
-   contract. JSON Schema fixtures, documentation tables, and any Protobuf file
-   are generated from them; a hand-maintained second contract is a defect.
+5. The hub JSON Schema (`contracts/racp.v1.schema.json`, pinned by
+   `contracts/hub_ref`) is the single source of the contract. The typebox
+   schemas in `packages/shared` and any Protobuf file are generated from it;
+   a hand-maintained second contract is a defect (ADR racp-contract-from-hub).
 6. A binding conformance suite runs the same command/event trace through
    every shipped binding. `RACP-WS` is the reference binding; `RACP-HTTP`
    joins before a browser client ships; a reserved binding joins before it

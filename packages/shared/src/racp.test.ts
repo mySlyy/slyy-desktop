@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as Value from "typebox/value";
 
 import { ErrorCodes } from "./errors.js";
+import * as HUB from "./racp.generated.js";
 import {
   LOCAL_AGENT_EVENT_TYPES,
   RACP_DEFAULT_LIMITS,
@@ -11,8 +12,12 @@ import {
   RACP_EVENT_KINDS,
   RACP_HTTP_ROUTES,
   RACP_OPERATIONS,
+  RACP_EVENT_NOTIFICATION,
+  RACP_INITIALIZED_NOTIFICATION,
   RACP_SCHEMAS,
+  RACP_SERVER_REQUESTS,
   RACP_SHIPPED_BINDINGS,
+  RACP_SUBSCRIPTION_CLOSED_NOTIFICATION,
   RacpEventEnvelopeSchema,
   RacpInitializeResultSchema,
   RacpSessionSnapshotSchema,
@@ -144,9 +149,46 @@ describe("RACP schemas", () => {
     expect(Value.Check(RacpSessionSnapshotSchema, snapshot)).toBe(true);
   });
 
-  it("keeps every named schema in the generated fixture bundle", () => {
-    const bundle = JSON.stringify(RACP_SCHEMAS, null, 2) + "\n";
-    expect(bundle).toMatchFileSnapshot("../fixtures/racp.schema.json");
+  it("exposes exactly the hub $defs", () => {
+    expect(RACP_SCHEMAS).toBe(HUB.DEFS);
+    expect(Object.keys(RACP_SCHEMAS)).toContain("SessionSnapshot");
+  });
+});
+
+/**
+ * The hub (`mySlyy/.github` `contracts/racp/v1`) is the source of RACP
+ * (ADR racp-contract-from-hub). Schemas come from `racp.generated.ts`; the
+ * catalogs below stay hand-written because they also say what this Host
+ * implements, so they must agree with the hub entry by entry.
+ */
+describe("hub contract", () => {
+  /** Hub operations the desktop Host does not serve (Slyyd only, hub spec 001). */
+  const HUB_ONLY_OPERATIONS = ["completion/stream", "completion/cancel"];
+
+  it("serves every hub operation with the hub role, profile and mutation flag", () => {
+    for (const [op, spec] of Object.entries(RACP_OPERATIONS)) {
+      const hub = (HUB.METHODS as Record<string, { role: string; profile: string; mutation: boolean }>)[op];
+      expect(hub, op).toBeDefined();
+      expect({ role: spec.role, profile: spec.profile, mutation: spec.mutation }, op).toEqual({
+        role: hub.role,
+        // Hub text may annotate the profile ("remote-host (v1.1)"); the value is the first word.
+        profile: hub.profile.split(" ")[0],
+        mutation: hub.mutation,
+      });
+    }
+    const missing = Object.keys(HUB.METHODS).filter((op) => !(op in RACP_OPERATIONS));
+    expect(missing).toEqual(HUB_ONLY_OPERATIONS);
+  });
+
+  it("registers the hub error codes with the same retriable flag", () => {
+    const local = Object.fromEntries(Object.entries(RACP_ERROR_CODES).map(([k, v]) => [k, v.retriable]));
+    expect(local).toEqual(HUB.ERRORS.codes);
+  });
+
+  it("uses the hub server requests and notifications", () => {
+    expect([...RACP_SERVER_REQUESTS]).toEqual(Object.keys(HUB.SERVER_REQUESTS));
+    const local = [RACP_EVENT_NOTIFICATION, RACP_SUBSCRIPTION_CLOSED_NOTIFICATION, RACP_INITIALIZED_NOTIFICATION];
+    expect(Object.keys(HUB.NOTIFICATIONS).filter((n) => !n.startsWith("completion/"))).toEqual(local);
   });
 });
 

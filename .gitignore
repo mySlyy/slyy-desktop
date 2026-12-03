@@ -58,4 +58,4 @@ coverage/
 electron.vite.config.*.mjs
 
 .playwright-cli
-worktrees
+worktrees/.hub/
