@@ -38,6 +38,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: RACP contract matches the hub pin
+        # ADR racp-contract-from-hub: vendored schema hashes to the hub pin and
+        # racp.generated.ts is exactly the generator output. Public hub, pinned by SHA.
+        run: |
+          set -euo pipefail
+          git clone -q https://github.com/mySlyy/.github .hub
+          git -C .hub checkout -q "$(cat contracts/hub_ref)"
+          python3 .hub/scripts/gen_contracts.py verify --hub .hub --contract racp-v1 \
+            --schema contracts/racp.v1.schema.json --lang typebox \
+            --out packages/shared/src/racp.generated.ts --label contracts/racp/v1/racp.schema.json
+
       - name: Build workspace packages
         run: pnpm build:js
 

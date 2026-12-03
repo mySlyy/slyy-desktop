@@ -2,16 +2,19 @@
  * PI Remote Agent Control Protocol (RACP) contract.
  *
  * Normative source: `docs/spec/03-runtime/19-remote-agent-control-protocol.md`
- * (D373, amended by D374 and D375). These typebox schemas are the single
- * source of the contract (frozen decision 28): the JSON Schema fixtures,
- * documentation tables, and any future Protobuf file are generated from
- * them, never hand-maintained beside them.
+ * (D373, amended by D374 and D375). The schemas come from the Slyy hub
+ * contract (ADR racp-contract-from-hub): `racp.generated.ts` is generated from
+ * the vendored `contracts/racp.v1.schema.json` and this module re-exports it
+ * under the historical names. Catalogs and logic below stay hand-written and
+ * are tested against the hub catalog.
  *
  * The module is transport-neutral. `RACP-WS` is the normative v1 binding,
  * first deployed over an SSH tunnel; `RACP-HTTP` is the browser profile and
  * unscheduled; `RACP-GRPC` is reserved.
  */
 import Type from "typebox";
+
+import * as R from "./racp.generated.js";
 
 import { ErrorCodes } from "./errors.js";
 import type { AgentEvent } from "./types.js";
@@ -43,11 +46,11 @@ export type RacpRole = (typeof RACP_ROLES)[number];
 
 export const RACP_PERMISSION_MODES = ["ask", "accept-edits", "auto"] as const;
 export type RacpPermissionMode = (typeof RACP_PERMISSION_MODES)[number];
-export const RacpPermissionModeSchema = Type.Union([Type.Literal("ask"), Type.Literal("accept-edits"), Type.Literal("auto")]);
+export const RacpPermissionModeSchema = R.Session.properties.permissionMode;
 
 export const RACP_SESSION_MODES = ["agent", "plan", "goal"] as const;
 export type RacpSessionMode = (typeof RACP_SESSION_MODES)[number];
-export const RacpSessionModeSchema = Type.Union([Type.Literal("agent"), Type.Literal("plan"), Type.Literal("goal")]);
+export const RacpSessionModeSchema = R.Session.properties.mode;
 
 export const RACP_SESSION_STATUSES = [
   "idle",
@@ -57,11 +60,11 @@ export const RACP_SESSION_STATUSES = [
   "error",
 ] as const;
 export type RacpSessionStatus = (typeof RACP_SESSION_STATUSES)[number];
-export const RacpSessionStatusSchema = Type.Union([Type.Literal("idle"), Type.Literal("running"), Type.Literal("waiting_permission"), Type.Literal("aborted"), Type.Literal("error")]);
+export const RacpSessionStatusSchema = R.Session.properties.status;
 
 export const RACP_PLANNING_STATES = ["inactive", "planning", "awaiting_approval"] as const;
 export type RacpPlanningState = (typeof RACP_PLANNING_STATES)[number];
-export const RacpPlanningStateSchema = Type.Union([Type.Literal("inactive"), Type.Literal("planning"), Type.Literal("awaiting_approval")]);
+export const RacpPlanningStateSchema = R.Session.properties.planningState;
 
 export const RACP_TURN_STATUSES = [
   "queued",
@@ -74,7 +77,7 @@ export const RACP_TURN_STATUSES = [
   "canceled",
 ] as const;
 export type RacpTurnStatus = (typeof RACP_TURN_STATUSES)[number];
-export const RacpTurnStatusSchema = Type.Union([Type.Literal("queued"), Type.Literal("running"), Type.Literal("waiting_approval"), Type.Literal("waiting_input"), Type.Literal("completed"), Type.Literal("interrupted"), Type.Literal("failed"), Type.Literal("canceled")]);
+export const RacpTurnStatusSchema = R.Turn.properties.status;
 
 /** Statuses in which a turn still occupies the session. */
 export const RACP_ACTIVE_TURN_STATUSES: readonly RacpTurnStatus[] = [
@@ -85,22 +88,17 @@ export const RACP_ACTIVE_TURN_STATUSES: readonly RacpTurnStatus[] = [
 
 export const RACP_TURN_ADMISSIONS = ["reject_if_busy", "queue"] as const;
 export type RacpTurnAdmission = (typeof RACP_TURN_ADMISSIONS)[number];
-export const RacpTurnAdmissionSchema = Type.Union([Type.Literal("reject_if_busy"), Type.Literal("queue")]);
+export const RacpTurnAdmissionSchema = R.Turn.properties.admission;
 
 export const RACP_ITEM_TYPES = ["message", "tool", "compaction"] as const;
 export type RacpItemType = (typeof RACP_ITEM_TYPES)[number];
-export const RacpItemTypeSchema = Type.Union([Type.Literal("message"), Type.Literal("tool"), Type.Literal("compaction")]);
+export const RacpItemTypeSchema = R.ItemSummary.properties.itemType;
 
 // ---------------------------------------------------------------------------
 // Request context
 // ---------------------------------------------------------------------------
 
-export const RacpRequestContextSchema = Type.Object({
-  requestId: Type.String({ minLength: 1 }),
-  idempotencyKey: Type.Optional(Type.String({ minLength: 1 })),
-  expectedRevision: Type.Optional(Type.Integer({ minimum: 0 })),
-  traceparent: Type.Optional(Type.String()),
-});
+export const RacpRequestContextSchema = R.RequestContext;
 export type RacpRequestContext = Static<typeof RacpRequestContextSchema>;
 
 export const WorkspaceFilesRequestSchema = Type.Object({
@@ -112,28 +110,10 @@ export const WorkspaceFilesRequestSchema = Type.Object({
 export type WorkspaceFilesRequest = Static<typeof WorkspaceFilesRequestSchema>;
 
 /** Plugin reads carry the admitted read scope; no remote write operation exists. */
-export const WorkspacePluginFilesRequestSchema = Type.Object({
-  path: Type.String({ minLength: 1, maxLength: 4096 }),
-  ref: Type.String({ maxLength: 4096 }),
-  operation: Type.Union([Type.Literal("list"), Type.Literal("preview")]),
-  scope: Type.Array(Type.String()),
-}, { additionalProperties: false });
+export const WorkspacePluginFilesRequestSchema = R.WorkspacePluginFilesRequest;
 export type WorkspacePluginFilesRequest = Static<typeof WorkspacePluginFilesRequestSchema>;
 
-const PluginFileEntrySchema = Type.Object({
-  name: Type.String({ minLength: 1 }),
-  path: Type.String({ minLength: 1 }),
-  isDirectory: Type.Boolean(),
-  size: Type.Optional(Type.Integer({ minimum: 0 })),
-  mtimeMs: Type.Optional(Type.Number()),
-}, { additionalProperties: false });
-const PluginPreviewMetadata = { size: Type.Integer({ minimum: 0 }), mtimeMs: Type.Number() };
-export const WorkspacePluginFilesResultSchema = Type.Union([
-  Type.Object({ kind: Type.Literal("list"), entries: Type.Array(PluginFileEntrySchema) }, { additionalProperties: false }),
-  Type.Object({ kind: Type.Literal("text"), content: Type.String(), ...PluginPreviewMetadata }, { additionalProperties: false }),
-  Type.Object({ kind: Type.Literal("image"), dataUrl: Type.String({ pattern: "^data:image/[a-zA-Z0-9.+-]+;base64," }), ...PluginPreviewMetadata }, { additionalProperties: false }),
-  Type.Object({ kind: Type.Union([Type.Literal("binary"), Type.Literal("tooLarge")]), ...PluginPreviewMetadata }, { additionalProperties: false }),
-]);
+export const WorkspacePluginFilesResultSchema = R.WorkspacePluginFilesResult;
 export type WorkspacePluginFilesResult = Static<typeof WorkspacePluginFilesResultSchema>;
 
 /** Narrow owner-only tool service; model configuration and credentials never cross it. */
@@ -160,54 +140,20 @@ export type WorkspaceToolResult = { ok: boolean; content: unknown; isError?: boo
 // Canonical resources (spec §5)
 // ---------------------------------------------------------------------------
 
-export const RacpSessionSchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  title: Type.String(),
-  projectId: Type.Optional(Type.String()),
-  workspaceLabel: Type.Optional(Type.String()),
-  mode: RacpSessionModeSchema,
-  status: RacpSessionStatusSchema,
-  planningState: RacpPlanningStateSchema,
-  permissionMode: RacpPermissionModeSchema,
-  activeTurnId: Type.Optional(Type.String()),
-  queuedTurnIds: Type.Array(Type.String()),
-  revision: Type.Integer({ minimum: 0 }),
-  createdAt: Type.String(),
-  updatedAt: Type.String(),
-});
+export const RacpSessionSchema = R.Session;
 export type RacpSession = Static<typeof RacpSessionSchema>;
 
-export const RacpRemoteErrorSchema = Type.Object({
-  code: Type.String({ minLength: 1 }),
-  message: Type.String(),
-  retriable: Type.Boolean(),
-  traceId: Type.String(),
-  details: Type.Optional(Type.Unknown()),
-});
+export const RacpRemoteErrorSchema = R.RemoteError;
 export type RacpRemoteError = Static<typeof RacpRemoteErrorSchema>;
 
-export const RacpTurnSchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  sessionId: Type.String({ minLength: 1 }),
-  status: RacpTurnStatusSchema,
-  admission: RacpTurnAdmissionSchema,
-  queuePosition: Type.Optional(Type.Integer({ minimum: 1 })),
-  effectivePermissionMode: RacpPermissionModeSchema,
-  idempotencyKey: Type.Optional(Type.String()),
-  startedAt: Type.Optional(Type.String()),
-  endedAt: Type.Optional(Type.String()),
-  error: Type.Optional(RacpRemoteErrorSchema),
-});
+export const RacpTurnSchema = R.Turn;
 export type RacpTurn = Static<typeof RacpTurnSchema>;
 
-export const RacpCursorSchema = Type.Object({
-  epoch: Type.String({ minLength: 1 }),
-  sequence: Type.Integer({ minimum: 0 }),
-});
+export const RacpCursorSchema = R.Cursor;
 export type RacpCursor = Static<typeof RacpCursorSchema>;
 
 export const RACP_EVENT_SCOPES = ["session", "host"] as const;
-export const RacpEventScopeSchema = Type.Union([Type.Literal("session"), Type.Literal("host")]);
+export const RacpEventScopeSchema = R.EventEnvelope.properties.scope;
 
 export const RACP_EVENT_KINDS = [
   "session.created",
@@ -234,7 +180,7 @@ export const RACP_EVENT_KINDS = [
   "resync.required",
 ] as const;
 export type RacpEventKind = (typeof RACP_EVENT_KINDS)[number];
-export const RacpEventKindSchema = Type.Union([Type.Literal("session.created"), Type.Literal("session.changed"), Type.Literal("session.archived"), Type.Literal("host.changed"), Type.Literal("turn.queued"), Type.Literal("turn.started"), Type.Literal("turn.completed"), Type.Literal("turn.interrupted"), Type.Literal("turn.failed"), Type.Literal("turn.canceled"), Type.Literal("turn.activity"), Type.Literal("item.started"), Type.Literal("item.delta"), Type.Literal("item.completed"), Type.Literal("tool.progress"), Type.Literal("terminal.changed"), Type.Literal("terminal.output"), Type.Literal("approval.requested"), Type.Literal("approval.resolved"), Type.Literal("input.requested"), Type.Literal("input.resolved"), Type.Literal("resync.required")]);
+export const RacpEventKindSchema = R.EventEnvelope.properties.kind;
 
 /**
  * Ephemeral kinds are delivered live, never sequenced, never replayed, and
@@ -252,24 +198,7 @@ export function isDurableEventKind(kind: RacpEventKind): boolean {
   return !RACP_EPHEMERAL_EVENT_KINDS.includes(kind);
 }
 
-export const RacpEventEnvelopeSchema = Type.Object({
-  eventId: Type.String({ minLength: 1 }),
-  scope: RacpEventScopeSchema,
-  sessionId: Type.Optional(Type.String()),
-  turnId: Type.Optional(Type.String()),
-  epoch: Type.String({ minLength: 1 }),
-  /** Present on durable events only. */
-  sequence: Type.Optional(Type.Integer({ minimum: 1 })),
-  /** Present on ephemeral events only: the last durable sequence they follow. */
-  afterSequence: Type.Optional(Type.Integer({ minimum: 0 })),
-  revision: Type.Integer({ minimum: 0 }),
-  kind: RacpEventKindSchema,
-  occurredAt: Type.String(),
-  parentToolCallId: Type.Optional(Type.String()),
-  nestedParentToolCallId: Type.Optional(Type.String()),
-  agentName: Type.Optional(Type.String()),
-  payload: Type.Unknown(),
-});
+export const RacpEventEnvelopeSchema = R.EventEnvelope;
 export type RacpEventEnvelope = Static<typeof RacpEventEnvelopeSchema>;
 
 /**
@@ -283,61 +212,20 @@ export function eventEnvelopeSequencingIsValid(envelope: RacpEventEnvelope): boo
   return durable ? hasSequence && !hasAfter : hasAfter && !hasSequence;
 }
 
-export const RacpItemSummarySchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  turnId: Type.String({ minLength: 1 }),
-  itemType: RacpItemTypeSchema,
-  status: Type.Union([Type.Literal("streaming"), Type.Literal("completed")]),
-  sequence: Type.Optional(Type.Integer({ minimum: 1 })),
-  createdAt: Type.String(),
-  parentToolCallId: Type.Optional(Type.String()),
-  nestedParentToolCallId: Type.Optional(Type.String()),
-  agentName: Type.Optional(Type.String()),
-  content: Type.Unknown(),
-});
+export const RacpItemSummarySchema = R.ItemSummary;
 export type RacpItemSummary = Static<typeof RacpItemSummarySchema>;
 
 export const RACP_TOOL_APPROVAL_DECISIONS = ["allow-once", "allow-session", "deny"] as const;
 export type RacpToolApprovalDecision = (typeof RACP_TOOL_APPROVAL_DECISIONS)[number];
 export const RACP_CONTRACT_APPROVAL_DECISIONS = ["approve", "reject"] as const;
 export type RacpContractApprovalDecision = (typeof RACP_CONTRACT_APPROVAL_DECISIONS)[number];
-export const RacpApprovalDecisionSchema = Type.Union([
-  Type.Literal("allow-once"),
-  Type.Literal("allow-session"),
-  Type.Literal("deny"),
-  Type.Literal("approve"),
-  Type.Literal("reject"),
-]);
+export const RacpApprovalDecisionSchema = R.ApprovalResponse.properties.decision;
 export type RacpApprovalDecision = RacpToolApprovalDecision | RacpContractApprovalDecision;
 
 export const RACP_APPROVAL_KINDS = ["tool", "plan", "goal"] as const;
 export type RacpApprovalKind = (typeof RACP_APPROVAL_KINDS)[number];
 
-export const RacpApprovalRequestSchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  sessionId: Type.String({ minLength: 1 }),
-  turnId: Type.String({ minLength: 1 }),
-  kind: Type.Union([Type.Literal("tool"), Type.Literal("plan"), Type.Literal("goal")]),
-  summary: Type.String(),
-  expiresAt: Type.String(),
-  revision: Type.Integer({ minimum: 0 }),
-  toolName: Type.Optional(Type.String()),
-  risk: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")])),
-  agentName: Type.Optional(Type.String()),
-  parentToolCallId: Type.Optional(Type.String()),
-  nestedParentToolCallId: Type.Optional(Type.String()),
-  title: Type.Optional(Type.String()),
-  question: Type.Optional(Type.String()),
-  artifact: Type.Optional(
-    Type.Object({
-      relativePath: Type.String(),
-      sha256: Type.String(),
-      sizeBytes: Type.Integer({ minimum: 0 }),
-    }),
-  ),
-  allowedDecisions: Type.Array(RacpApprovalDecisionSchema, { minItems: 1 }),
-  allowedPermissionModes: Type.Optional(Type.Array(RacpPermissionModeSchema)),
-});
+export const RacpApprovalRequestSchema = R.ApprovalRequest;
 export type RacpApprovalRequest = Static<typeof RacpApprovalRequestSchema>;
 
 /** The decisions a request of each kind may offer (spec §5.5). */
@@ -357,144 +245,40 @@ export function allowedDecisionsAreCoherent(request: RacpApprovalRequest): boole
   );
 }
 
-export const RacpApprovalResponseSchema = Type.Object({
-  approvalId: Type.String({ minLength: 1 }),
-  decision: RacpApprovalDecisionSchema,
-  permissionMode: Type.Optional(RacpPermissionModeSchema),
-  context: RacpRequestContextSchema,
-});
+export const RacpApprovalResponseSchema = R.ApprovalResponse;
 export type RacpApprovalResponse = Static<typeof RacpApprovalResponseSchema>;
 
-export const RacpApprovalResultSchema = Type.Object({
-  approvalId: Type.String({ minLength: 1 }),
-  status: Type.Union([Type.Literal("resolved"), Type.Literal("expired"), Type.Literal("canceled")]),
-  decision: Type.Optional(RacpApprovalDecisionSchema),
-  permissionMode: Type.Optional(RacpPermissionModeSchema),
-  alreadyResolved: Type.Boolean(),
-  revision: Type.Integer({ minimum: 0 }),
-});
+export const RacpApprovalResultSchema = R.ApprovalResult;
 export type RacpApprovalResult = Static<typeof RacpApprovalResultSchema>;
 
-export const RacpInputRequestSchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  sessionId: Type.String({ minLength: 1 }),
-  turnId: Type.String({ minLength: 1 }),
-  expiresAt: Type.String(),
-  agentName: Type.Optional(Type.String()),
-  parentToolCallId: Type.Optional(Type.String()),
-  nestedParentToolCallId: Type.Optional(Type.String()),
-  questions: Type.Array(
-    Type.Object({
-      id: Type.String({ minLength: 1 }),
-      question: Type.String(),
-      options: Type.Array(Type.String()),
-      multiSelect: Type.Boolean(),
-    }),
-    { minItems: 1 },
-  ),
-});
+export const RacpInputRequestSchema = R.InputRequest;
 export type RacpInputRequest = Static<typeof RacpInputRequestSchema>;
 
-export const RacpInputResponseSchema = Type.Object({
-  inputId: Type.String({ minLength: 1 }),
-  /** `null` skips a question, matching the local `AskToolResolution`. */
-  answers: Type.Array(Type.Union([Type.Array(Type.String()), Type.Null()])),
-  context: RacpRequestContextSchema,
-});
+export const RacpInputResponseSchema = R.InputResponse;
 export type RacpInputResponse = Static<typeof RacpInputResponseSchema>;
 
-export const RacpAttachmentSchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  sessionId: Type.String({ minLength: 1 }),
-  name: Type.String(),
-  mimeType: Type.String(),
-  sizeBytes: Type.Integer({ minimum: 0 }),
-  sha256: Type.String({ minLength: 64, maxLength: 64 }),
-  status: Type.Union([Type.Literal("pending"), Type.Literal("ready"), Type.Literal("expired"), Type.Literal("rejected")]),
-  expiresAt: Type.String(),
-});
+export const RacpAttachmentSchema = R.Attachment;
 export type RacpAttachment = Static<typeof RacpAttachmentSchema>;
 
-export const RacpHostSummarySchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  label: Type.String(),
-  status: Type.Union([Type.Literal("online"), Type.Literal("offline")]),
-  lastSeenAt: Type.String(),
-  protocolVersion: Type.String(),
-});
+export const RacpHostSummarySchema = R.HostSummary;
 export type RacpHostSummary = Static<typeof RacpHostSummarySchema>;
 
-export const RacpProjectSummarySchema = Type.Object({
-  id: Type.String({ minLength: 1 }),
-  label: Type.String(),
-  archived: Type.Boolean(),
-});
+export const RacpProjectSummarySchema = R.ProjectSummary;
 export type RacpProjectSummary = Static<typeof RacpProjectSummarySchema>;
 
-export const RacpSessionSnapshotSchema = Type.Object({
-  session: RacpSessionSchema,
-  activeTurn: Type.Optional(RacpTurnSchema),
-  queuedTurns: Type.Array(RacpTurnSchema),
-  items: Type.Array(RacpItemSummarySchema),
-  activeItems: Type.Array(RacpItemSummarySchema),
-  pendingApprovals: Type.Array(RacpApprovalRequestSchema),
-  pendingInputs: Type.Array(RacpInputRequestSchema),
-  hasMoreHistory: Type.Boolean(),
-  cursor: RacpCursorSchema,
-  revision: Type.Integer({ minimum: 0 }),
-  generatedAt: Type.String(),
-});
+export const RacpSessionSnapshotSchema = R.SessionSnapshot;
 export type RacpSessionSnapshot = Static<typeof RacpSessionSnapshotSchema>;
 
 // ---------------------------------------------------------------------------
 // Initialization (spec §3)
 // ---------------------------------------------------------------------------
 
-export const RacpClientCapabilitiesSchema = Type.Object({
-  eventReplay: Type.Optional(Type.Boolean()),
-  approvals: Type.Optional(Type.Boolean()),
-  inputRequests: Type.Optional(Type.Boolean()),
-  attachments: Type.Optional(Type.Boolean()),
-  turnQueue: Type.Optional(Type.Boolean()),
-  hostEvents: Type.Optional(Type.Boolean()),
-  history: Type.Optional(Type.Boolean()),
-  toolRelay: Type.Optional(Type.Boolean()),
-  terminal: Type.Optional(Type.Boolean()),
-});
+export const RacpClientCapabilitiesSchema = R.InitializeParams.properties.capabilities;
 
-export const RacpServerCapabilitiesSchema = Type.Object({
-  eventReplay: Type.Boolean(),
-  snapshot: Type.Boolean(),
-  approvals: Type.Boolean(),
-  inputRequests: Type.Boolean(),
-  attachments: Type.Boolean(),
-  serverRequests: Type.Boolean(),
-  turnQueue: Type.Boolean(),
-  hostEvents: Type.Boolean(),
-  history: Type.Boolean(),
-  remoteHostProfile: Type.Boolean(),
-  toolRelay: Type.Boolean(),
-  terminal: Type.Boolean(),
-  workspaceTools: Type.Optional(Type.Boolean()),
-  workspaceFiles: Type.Optional(Type.Boolean()),
-  workspacePluginFiles: Type.Optional(Type.Boolean()),
-  notifications: Type.Boolean(),
-  bindings: Type.Array(Type.Union([Type.Literal("RACP-WS"), Type.Literal("RACP-HTTP"), Type.Literal("RACP-GRPC")])),
-});
+export const RacpServerCapabilitiesSchema = R.InitializeResult.properties.capabilities;
 export type RacpServerCapabilities = Static<typeof RacpServerCapabilitiesSchema>;
 
-export const RacpLimitsSchema = Type.Object({
-  maxFrameBytes: Type.Integer({ minimum: 1 }),
-  maxPromptBytes: Type.Integer({ minimum: 1 }),
-  maxAttachmentBytes: Type.Integer({ minimum: 1 }),
-  maxSubscriptionsPerConnection: Type.Integer({ minimum: 1 }),
-  maxQueuedTurnsPerSession: Type.Integer({ minimum: 0 }),
-  replayWindowEvents: Type.Integer({ minimum: 1 }),
-  replayWindowMs: Type.Integer({ minimum: 1 }),
-  maxConnectedClients: Type.Integer({ minimum: 1 }),
-  terminalReplayRingBytes: Type.Integer({ minimum: 0 }),
-  maxOpenTerminalsPerSession: Type.Integer({ minimum: 0 }),
-});
+export const RacpLimitsSchema = R.Limits;
 export type RacpLimits = Static<typeof RacpLimitsSchema>;
 
 /** Initial target limits from spec §12 and security §9. */
@@ -511,11 +295,7 @@ export const RACP_DEFAULT_LIMITS: RacpLimits = {
   maxOpenTerminalsPerSession: 2,
 };
 
-export const RacpPolicySchema = Type.Object({
-  remoteMaxPermissionMode: RacpPermissionModeSchema,
-  applyCeilingToPairedDevices: Type.Boolean(),
-  approvalLifetimeMs: Type.Integer({ minimum: 1 }),
-});
+export const RacpPolicySchema = R.Policy;
 export type RacpPolicy = Static<typeof RacpPolicySchema>;
 
 /** Local approval lifetime: frozen decision 17, 120 seconds then deny. */
@@ -529,32 +309,10 @@ export const RACP_DEFAULT_POLICY: RacpPolicy = {
   approvalLifetimeMs: RACP_REMOTE_APPROVAL_LIFETIME_MS,
 };
 
-export const RacpInitializeParamsSchema = Type.Object({
-  protocolVersion: Type.String({ minLength: 1 }),
-  client: Type.Object({ name: Type.String(), version: Type.String() }),
-  bindings: Type.Array(Type.Union([Type.Literal("RACP-WS"), Type.Literal("RACP-HTTP"), Type.Literal("RACP-GRPC")])),
-  capabilities: RacpClientCapabilitiesSchema,
-  maxReceiveBytes: Type.Optional(Type.Integer({ minimum: 1 })),
-});
+export const RacpInitializeParamsSchema = R.InitializeParams;
 export type RacpInitializeParams = Static<typeof RacpInitializeParamsSchema>;
 
-export const RacpInitializeResultSchema = Type.Object({
-  protocolVersion: Type.String({ minLength: 1 }),
-  server: Type.Object({
-    name: Type.String(),
-    version: Type.String(),
-    /** Stable identity of this Host, minted once at first start (D448). */
-    hostId: Type.Optional(Type.String({ minLength: 1 })),
-  }),
-  connectionId: Type.String({ minLength: 1 }),
-  principal: Type.Object({
-    subject: Type.String({ minLength: 1 }),
-    roles: Type.Array(Type.Union([Type.Literal("viewer"), Type.Literal("controller"), Type.Literal("approver"), Type.Literal("owner")])),
-  }),
-  capabilities: RacpServerCapabilitiesSchema,
-  limits: RacpLimitsSchema,
-  policy: RacpPolicySchema,
-});
+export const RacpInitializeResultSchema = R.InitializeResult;
 export type RacpInitializeResult = Static<typeof RacpInitializeResultSchema>;
 
 /**
@@ -900,76 +658,30 @@ export function racpErrorIsRegistered(code: RacpErrorCode): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Schema bundle (generated fixtures are derived from this object)
+// Schema bundle (the hub `$defs`, generated)
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Devices (remote-host profile; Slyy mobile pairing)
 // ---------------------------------------------------------------------------
 
-const RacpRoleSchema = Type.Union([Type.Literal("viewer"), Type.Literal("controller"), Type.Literal("approver"), Type.Literal("owner")]);
-
 /** Pairing tokens live at most ten minutes; the QR code says five. */
 export const RACP_PAIRING_MAX_LIFETIME_MS = 10 * 60 * 1000;
 /** A phone may watch, start turns and approve, but not manage the Host. */
 export const RACP_MOBILE_DEVICE_ROLES: readonly RacpRole[] = ["controller", "approver"];
 
-export const RacpDeviceSummarySchema = Type.Object({
-  deviceId: Type.String({ minLength: 1 }),
-  label: Type.String(),
-  roles: Type.Array(RacpRoleSchema),
-  createdAt: Type.String(),
-  lastSeenAt: Type.Optional(Type.String()),
-  revokedAt: Type.Optional(Type.String()),
-});
+export const RacpDeviceSummarySchema = R.DeviceSummary;
 export type RacpDeviceSummary = Static<typeof RacpDeviceSummarySchema>;
 
-export const RacpIssuePairingParamsSchema = Type.Object({
-  roles: Type.Optional(Type.Array(RacpRoleSchema, { minItems: 1, maxItems: 4 })),
-  lifetimeMs: Type.Optional(Type.Integer({ minimum: 30_000, maximum: RACP_PAIRING_MAX_LIFETIME_MS })),
-}, { additionalProperties: false });
+export const RacpIssuePairingParamsSchema = R.IssuePairingParams;
 export type RacpIssuePairingParams = Static<typeof RacpIssuePairingParamsSchema>;
 
-export const RacpIssuePairingResultSchema = Type.Object({
-  token: Type.String({ minLength: 1 }),
-  expiresAt: Type.String(),
-  roles: Type.Array(RacpRoleSchema, { minItems: 1 }),
-});
+export const RacpIssuePairingResultSchema = R.IssuePairingResult;
 export type RacpIssuePairingResult = Static<typeof RacpIssuePairingResultSchema>;
 
-export const RacpPairResultSchema = Type.Object({
-  deviceId: Type.String({ minLength: 1 }),
-  deviceToken: Type.String({ minLength: 1 }),
-  roles: Type.Array(RacpRoleSchema, { minItems: 1 }),
-});
+export const RacpPairResultSchema = R.PairResult;
 export type RacpPairResult = Static<typeof RacpPairResultSchema>;
 
-export const RACP_SCHEMAS = {
-  WorkspacePluginFilesRequest: WorkspacePluginFilesRequestSchema,
-  WorkspacePluginFilesResult: WorkspacePluginFilesResultSchema,
-  RequestContext: RacpRequestContextSchema,
-  Session: RacpSessionSchema,
-  Turn: RacpTurnSchema,
-  Cursor: RacpCursorSchema,
-  EventEnvelope: RacpEventEnvelopeSchema,
-  ItemSummary: RacpItemSummarySchema,
-  SessionSnapshot: RacpSessionSnapshotSchema,
-  ApprovalRequest: RacpApprovalRequestSchema,
-  ApprovalResponse: RacpApprovalResponseSchema,
-  ApprovalResult: RacpApprovalResultSchema,
-  InputRequest: RacpInputRequestSchema,
-  InputResponse: RacpInputResponseSchema,
-  Attachment: RacpAttachmentSchema,
-  HostSummary: RacpHostSummarySchema,
-  ProjectSummary: RacpProjectSummarySchema,
-  InitializeParams: RacpInitializeParamsSchema,
-  InitializeResult: RacpInitializeResultSchema,
-  RemoteError: RacpRemoteErrorSchema,
-  Limits: RacpLimitsSchema,
-  Policy: RacpPolicySchema,
-  DeviceSummary: RacpDeviceSummarySchema,
-  IssuePairingParams: RacpIssuePairingParamsSchema,
-  IssuePairingResult: RacpIssuePairingResultSchema,
-  PairResult: RacpPairResultSchema,
-} as const;
+/** Every named hub `$defs` entry (generated). */
+export const RACP_SCHEMAS = R.DEFS;
 export type RacpSchemaName = keyof typeof RACP_SCHEMAS;

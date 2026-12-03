@@ -74,9 +74,10 @@ See `apps/pi-host/README.md` for candidate build and local acceptance commands.
 Deliver:
 
 - RACP v1 resource and operation schemas as typebox definitions in
-  `packages/shared`, the single source of the contract, including the
-  remote-host profile operations of protocol §6.2;
-- generated JSON Schema fixtures and shared request/response/event traces;
+  `packages/shared`, generated from the hub contract (ADR
+  racp-contract-from-hub), including the remote-host profile operations of
+  protocol §6.2;
+- the vendored hub JSON Schema and shared request/response/event traces;
 - error mapping and capability negotiation fixtures;
 - cursor, epoch, snapshot, idempotency, turn-queue, and approval
   state-machine tests, including `allow-session` and Plan/Goal
